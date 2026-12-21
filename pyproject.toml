@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stem-animation-qa-cli"
+version = "1.0.0"
+description = "Pure-Python QA CLI and GitHub Action for STEM animation scripts, LaTeX mathtext, safe-zone layouts, numerical sanity, audio loudness, and font glyph coverage."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [{ name = "Yibai Studio", email = "yibai2175@gmail.com" }]
+keywords = ["manim", "matplotlib", "stem", "physics", "animation", "latex", "qa", "cli", "github-action"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.optional-dependencies]
+font = ["fontTools>=4.38"]
+numeric = ["numpy>=1.22"]
+all = ["fontTools>=4.38", "numpy>=1.22"]
+
+[project.scripts]
+stem-qa = "stem_qa.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/yibai2175-ai/stem-animation-qa-cli"
+Repository = "https://github.com/yibai2175-ai/stem-animation-qa-cli"
+"Interactive Physics Lab" = "https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab"
+
+[tool.setuptools.packages.find]
+include = ["stem_qa*"]

@@ -1,0 +1,159 @@
+name: "STEM Animation QA"
+description: "Pure-Python QA checks for STEM animation scripts, LaTeX mathtext, safe zones, numerical sanity, audio loudness, and font glyph coverage."
+author: "Yibai Studio"
+
+inputs:
+  manifest:
+    description: "Path to JSON render manifest for `stem-qa check`."
+    required: false
+    default: ""
+  latex-paths:
+    description: "Space-separated paths to check for LaTeX/mathtext pitfalls."
+    required: false
+    default: ""
+  audio-path:
+    description: "Path to a WAV file or audio JSON spec."
+    required: false
+    default: ""
+  glyph-paths:
+    description: "Space-separated UTF-8 files to check for glyph coverage."
+    required: false
+    default: ""
+  font-path:
+    description: "Optional TTF/OTF/TTC font path for glyph coverage checks (requires fontTools)."
+    required: false
+    default: ""
+  ascii-only:
+    description: "Set to 'true' to treat any non-ASCII code point as an error in glyph checks."
+    required: false
+    default: "false"
+  fail-on-warn:
+    description: "Set to 'true' to fail when warnings are emitted."
+    required: false
+    default: "false"
+  format:
+    description: "Output report format: text, json, or markdown."
+    required: false
+    default: "markdown"
+  report-path:
+    description: "Path to write the JSON report artifact."
+    required: false
+    default: "qa-report.json"
+  python-version:
+    description: "Python version to configure."
+    required: false
+    default: "3.12"
+  install-extras:
+    description: "Optional extras to install: none, font, numeric, or all."
+    required: false
+    default: "none"
+
+outputs:
+  status:
+    description: "Overall QA result: pass or fail."
+    value: ${{ steps.run-qa.outputs.status }}
+  report-json:
+    description: "Path to the generated JSON report file."
+    value: ${{ steps.run-qa.outputs.report-json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install optional extras
+      if: inputs.install-extras != 'none'
+      shell: bash
+      run: |
+        case "${{ inputs.install-extras }}" in
+          font)
+            python3 -m pip install --disable-pip-version-check "fontTools>=4.38"
+            ;;
+          numeric)
+            python3 -m pip install --disable-pip-version-check "numpy>=1.22"
+            ;;
+          all)
+            python3 -m pip install --disable-pip-version-check "fontTools>=4.38" "numpy>=1.22"
+            ;;
+          *)
+            echo "Unknown install-extras value: ${{ inputs.install-extras }}" >&2
+            exit 2
+            ;;
+        esac
+
+    - name: Run stem-qa
+      id: run-qa
+      shell: bash
+      env:
+        INPUT_MANIFEST: ${{ inputs.manifest }}
+        INPUT_LATEX_PATHS: ${{ inputs.latex-paths }}
+        INPUT_AUDIO_PATH: ${{ inputs.audio-path }}
+        INPUT_GLYPH_PATHS: ${{ inputs.glyph-paths }}
+        INPUT_FONT_PATH: ${{ inputs.font-path }}
+        INPUT_ASCII_ONLY: ${{ inputs.ascii-only }}
+        INPUT_FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_REPORT_PATH: ${{ inputs.report-path }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -uo pipefail
+        export PYTHONPATH="${ACTION_PATH}${PYTHONPATH:+:${PYTHONPATH}}"
+        FAIL_FLAG=()
+        if [[ "${INPUT_FAIL_ON_WARN}" == "true" ]]; then
+          FAIL_FLAG=(--fail-on-warn)
+        fi
+        OVERALL=0
+        RAN_ANY=0
+
+        if [[ -n "${INPUT_MANIFEST}" ]]; then
+          RAN_ANY=1
+          python3 -m stem_qa check "${INPUT_MANIFEST}" --format json --output "${INPUT_REPORT_PATH}" "${FAIL_FLAG[@]}" || OVERALL=$?
+          if [[ "${INPUT_FORMAT}" == "markdown" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            python3 -m stem_qa check "${INPUT_MANIFEST}" --format markdown >> "${GITHUB_STEP_SUMMARY}" || true
+          else
+            python3 -m stem_qa check "${INPUT_MANIFEST}" --format "${INPUT_FORMAT}" "${FAIL_FLAG[@]}" || true
+          fi
+        fi
+
+        if [[ -n "${INPUT_LATEX_PATHS}" ]]; then
+          RAN_ANY=1
+          read -r -a LATEX_ARR <<< "${INPUT_LATEX_PATHS}"
+          python3 -m stem_qa latex "${LATEX_ARR[@]}" --format "${INPUT_FORMAT}" "${FAIL_FLAG[@]}" || OVERALL=$?
+        fi
+
+        if [[ -n "${INPUT_AUDIO_PATH}" ]]; then
+          RAN_ANY=1
+          python3 -m stem_qa audio "${INPUT_AUDIO_PATH}" --format "${INPUT_FORMAT}" "${FAIL_FLAG[@]}" || OVERALL=$?
+        fi
+
+        if [[ -n "${INPUT_GLYPH_PATHS}" ]]; then
+          RAN_ANY=1
+          read -r -a GLYPH_ARR <<< "${INPUT_GLYPH_PATHS}"
+          GLYPH_FLAGS=()
+          if [[ -n "${INPUT_FONT_PATH}" ]]; then
+            GLYPH_FLAGS+=(--font "${INPUT_FONT_PATH}")
+          fi
+          if [[ "${INPUT_ASCII_ONLY}" == "true" ]]; then
+            GLYPH_FLAGS+=(--ascii-only)
+          fi
+          python3 -m stem_qa glyphs "${GLYPH_ARR[@]}" "${GLYPH_FLAGS[@]}" --format "${INPUT_FORMAT}" "${FAIL_FLAG[@]}" || OVERALL=$?
+        fi
+
+        if [[ "${RAN_ANY}" -eq 0 ]]; then
+          echo "stem-qa action: provide at least one of manifest, latex-paths, audio-path, or glyph-paths." >&2
+          exit 2
+        fi
+
+        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+          echo "report-json=${INPUT_REPORT_PATH}" >> "${GITHUB_OUTPUT}"
+          if [[ "${OVERALL}" -eq 0 ]]; then
+            echo "status=pass" >> "${GITHUB_OUTPUT}"
+          else
+            echo "status=fail" >> "${GITHUB_OUTPUT}"
+          fi
+        fi
+
+        exit "${OVERALL}"

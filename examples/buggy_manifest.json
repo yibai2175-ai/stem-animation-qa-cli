@@ -1,0 +1,41 @@
+{
+  "name": "Buggy STEM Render Manifest",
+  "latex": {
+    "snippets": [
+      "$a \\equiv b \\pmod{n}$",
+      "$x = 50%$",
+      "$E = mc^2",
+      "$\\operatorname{sinc}(x)$",
+      "$A \\xrightarrow{f} B$"
+    ]
+  },
+  "safe_zone": {
+    "aspect": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "elements": [
+      {"id": "clipped_title", "role": "title", "x": 10, "y": 40, "w": 1060, "h": 120, "font_px": 14},
+      {"id": "low_caption", "role": "caption", "x": 86, "y": 1500, "w": 920, "h": 260, "font_px": 24}
+    ]
+  },
+  "numerical": {
+    "energy_tol": 0.001,
+    "energies": [10.0, 10.02, 10.08],
+    "arrays": {
+      "psi_real": [0.5, "NaN", "Inf"]
+    }
+  },
+  "audio": {
+    "id": "hot_mix",
+    "sample_rate": 44100,
+    "channels": 2,
+    "num_samples": 441000,
+    "peak_dbfs": 0.0,
+    "rms_dbfs": -9.5,
+    "clip_count": 42
+  },
+  "glyphs": {
+    "text": "Missing glyph check: \u4e2d\u6587 label",
+    "ascii_only": true
+  }
+}

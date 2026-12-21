@@ -1,0 +1,46 @@
+{
+  "name": "Double Pendulum Hamiltonian Demo",
+  "latex": {
+    "snippets": [
+      "$E = \\frac{1}{2} m v^2 + m g h$",
+      "$a \\equiv b \\ (\\mathrm{mod}\\ n)$",
+      "$\\mathrm{diag}(A)$",
+      "$A \\overset{f}{\\longrightarrow} B$",
+      "$\\eta = 95\\%$"
+    ]
+  },
+  "safe_zone": {
+    "aspect": "16:9",
+    "width": 1920,
+    "height": 1080,
+    "elements": [
+      {"id": "main_title", "role": "title", "x": 120, "y": 80, "w": 1200, "h": 110, "font_px": 48},
+      {"id": "energy_hud", "role": "hud", "x": 1400, "y": 80, "w": 380, "h": 180, "font_px": 24},
+      {"id": "subtitle", "role": "caption", "x": 260, "y": 860, "w": 1400, "h": 120, "font_px": 32}
+    ]
+  },
+  "numerical": {
+    "energy_tol": 0.001,
+    "energies": [10.0, 10.0002, 9.9997, 10.0004, 9.9999],
+    "arrays": {
+      "theta1": [0.1, 0.25, 0.31, 0.22, 0.05],
+      "omega1": [0.0, 0.4, 0.1, -0.35, -0.2]
+    },
+    "bounds": {
+      "theta1": {"min": -3.15, "max": 3.15}
+    }
+  },
+  "audio": {
+    "id": "narration_mix",
+    "sample_rate": 48000,
+    "channels": 2,
+    "num_samples": 960000,
+    "peak_dbfs": -6.2,
+    "rms_dbfs": -18.5,
+    "clip_count": 0
+  },
+  "glyphs": {
+    "text": "Energy conservation check: dE/E0 <= 1e-3, omega = 2*pi*f",
+    "ascii_only": true
+  }
+}
