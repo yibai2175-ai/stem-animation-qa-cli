@@ -1,5 +1,9 @@
 {
   "name": "Buggy STEM Render Manifest",
+  "video": {
+    "fps": 24,
+    "codec": "mpeg4"
+  },
   "latex": {
     "snippets": [
       "$a \\equiv b \\pmod{n}$",

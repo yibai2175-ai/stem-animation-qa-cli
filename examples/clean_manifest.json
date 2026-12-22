@@ -1,5 +1,9 @@
 {
   "name": "Double Pendulum Hamiltonian Demo",
+  "video": {
+    "fps": 60,
+    "codec": "h264"
+  },
   "latex": {
     "snippets": [
       "$E = \\frac{1}{2} m v^2 + m g h$",

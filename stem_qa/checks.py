@@ -86,6 +86,7 @@ class QAReport:
 
     target: str
     checks: List[CheckReport] = field(default_factory=list)
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def error_count(self) -> int:
@@ -100,13 +101,16 @@ class QAReport:
         return all(c.passed for c in self.checks)
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        payload: Dict[str, Any] = {
             "target": self.target,
             "status": "PASS" if self.passed else "FAIL",
             "error_count": self.error_count,
             "warn_count": self.warn_count,
             "checks": [c.to_dict() for c in self.checks],
         }
+        if self.metadata:
+            payload["metadata"] = self.metadata
+        return payload
 
 
 # ---------------------------------------------------------------------------
@@ -615,16 +619,20 @@ def check_safe_zones(
                     )
                 )
 
+    metrics: Dict[str, Any] = {
+        "width": int(width),
+        "height": int(height),
+        "aspect": aspect,
+        "actual_ratio": round(actual_ratio, 4),
+        "elements_checked": checked,
+    }
+    for key in ("fps", "codec", "duration_sec"):
+        if key in spec and spec[key] is not None:
+            metrics[key] = spec[key]
     return CheckReport(
         module="safe_zone",
         findings=findings,
-        metrics={
-            "width": int(width),
-            "height": int(height),
-            "aspect": aspect,
-            "actual_ratio": round(actual_ratio, 4),
-            "elements_checked": checked,
-        },
+        metrics=metrics,
     )
 
 
@@ -1140,7 +1148,7 @@ def check_audio_spec(
 
     peak_dbfs = float(spec["peak_dbfs"]) if spec.get("peak_dbfs") is not None else None
     rms_dbfs = float(spec["rms_dbfs"]) if spec.get("rms_dbfs") is not None else None
-    return _evaluate_audio_metrics(
+    audio_report = _evaluate_audio_metrics(
         sample_rate=int(spec.get("sample_rate", 0)),
         channels=int(spec.get("channels", 1)),
         num_samples=int(spec.get("num_samples", 0)),
@@ -1152,6 +1160,9 @@ def check_audio_spec(
         peak_tol_db=tol_db,
         location=str(spec.get("id", "audio")),
     )
+    if spec.get("codec") is not None:
+        audio_report.metrics["codec"] = spec["codec"]
+    return audio_report
 
 
 # ---------------------------------------------------------------------------
@@ -1403,7 +1414,18 @@ def check_manifest(manifest_path: Union[str, Path]) -> QAReport:
     path = Path(manifest_path)
     base_dir = path.parent
     data = json.loads(path.read_text(encoding="utf-8"))
-    report = QAReport(target=str(path))
+    metadata: Dict[str, Any] = {}
+    if isinstance(data.get("name"), str) and data["name"].strip():
+        metadata["name"] = data["name"].strip()
+    video_spec = data.get("video")
+    if isinstance(video_spec, Mapping):
+        for key in ("width", "height", "aspect", "fps", "codec", "duration_sec"):
+            if video_spec.get(key) is not None:
+                metadata[key] = video_spec[key]
+    for key in ("fps", "codec", "duration_sec"):
+        if key not in metadata and data.get(key) is not None:
+            metadata[key] = data[key]
+    report = QAReport(target=str(path), metadata=metadata)
 
     # 1. LaTeX / mathtext
     latex_spec = data.get("latex")

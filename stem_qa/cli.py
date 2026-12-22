@@ -42,12 +42,130 @@ def _format_text(report: QAReport) -> str:
 
 def _format_markdown(report: QAReport) -> str:
     badge = "PASS" if report.passed else "FAIL"
+    badge_color = "brightgreen" if report.passed else "critical"
+    badge_url = f"https://img.shields.io/badge/STEM_QA-{badge}-{badge_color}"
+
+    safe_check = next((c for c in report.checks if c.module == "safe_zone"), None)
+    audio_check = next((c for c in report.checks if c.module == "audio"), None)
+    safe_m = safe_check.metrics if safe_check else {}
+    audio_m = audio_check.metrics if audio_check else {}
+    meta = report.metadata or {}
+
+    # Resolution
+    width = safe_m.get("width", meta.get("width"))
+    height = safe_m.get("height", meta.get("height"))
+    aspect = safe_m.get("aspect", meta.get("aspect"))
+    if width and height:
+        res_val = f"`{int(width)}x{int(height)}`" + (f" (`{aspect}`)" if aspect else "")
+        res_codes = {f.code for f in (safe_check.findings if safe_check else []) if f.severity == "ERROR"}
+        res_status = (
+            "FAIL"
+            if res_codes.intersection(
+                {"SAFE_ZONE_INVALID_FRAME", "SAFE_ZONE_ASPECT_MISMATCH", "SAFE_ZONE_UNKNOWN_ASPECT"}
+            )
+            else "PASS"
+        )
+    else:
+        res_val = "`N/A`"
+        res_status = "INFO"
+
+    # FPS
+    fps = meta.get("fps", safe_m.get("fps"))
+    if fps is not None:
+        try:
+            fps_num = float(fps)
+            fps_str = f"{int(fps_num)}" if fps_num.is_integer() else f"{fps_num:.2f}"
+            fps_val = f"`{fps_str} fps`"
+            fps_status = "PASS" if fps_num > 0 else "FAIL"
+        except (TypeError, ValueError):
+            fps_val = f"`{fps}`"
+            fps_status = "FAIL"
+    else:
+        fps_val = "`N/A`"
+        fps_status = "INFO"
+
+    # Codec
+    codec = meta.get("codec", safe_m.get("codec", audio_m.get("codec")))
+    if codec is not None and str(codec).strip():
+        codec_val = f"`{str(codec).strip()}`"
+        codec_status = "PASS"
+    else:
+        codec_val = "`N/A`"
+        codec_status = "INFO"
+
+    # Duration
+    duration_sec = audio_m.get("duration_sec", meta.get("duration_sec", safe_m.get("duration_sec")))
+    if duration_sec is not None:
+        try:
+            dur_num = float(duration_sec)
+            dur_val = f"`{dur_num:.2f} s`"
+            dur_status = "PASS" if dur_num > 0 else "FAIL"
+        except (TypeError, ValueError):
+            dur_val = f"`{duration_sec}`"
+            dur_status = "FAIL"
+    else:
+        dur_val = "`N/A`"
+        dur_status = "INFO"
+
+    # Peak dBFS
+    peak_dbfs = audio_m.get("peak_dbfs")
+    target_peak = audio_m.get("target_peak_dbfs")
+    peak_tol = audio_m.get("peak_tol_db")
+    if target_peak is not None and peak_tol is not None:
+        peak_spec = f"`{float(target_peak):.1f} +/- {float(peak_tol):.1f} dBFS`"
+    else:
+        peak_spec = "`-6.0 +/- 3.0 dBFS`"
+    if peak_dbfs is not None:
+        peak_val = f"`{float(peak_dbfs):.2f} dBFS`"
+        peak_findings = [
+            f
+            for f in (audio_check.findings if audio_check else [])
+            if f.code in {"AUDIO_PEAK_HIGH", "AUDIO_PEAK_LOW", "AUDIO_SILENT"}
+        ]
+        if any(f.severity == "ERROR" for f in peak_findings):
+            peak_status = "FAIL"
+        elif any(f.severity == "WARN" for f in peak_findings):
+            peak_status = "WARN"
+        else:
+            peak_status = "PASS"
+    elif audio_check and any(f.code == "AUDIO_SILENT" for f in audio_check.findings):
+        peak_val = "`-inf dBFS`"
+        peak_status = "FAIL"
+    else:
+        peak_val = "`N/A`"
+        peak_status = "INFO"
+
+    # Clipping
+    clip_count = audio_m.get("clip_count")
+    if clip_count is not None:
+        clip_int = int(clip_count)
+        clip_val = f"`{clip_int} sample(s)`"
+        clip_status = "PASS" if clip_int == 0 else "FAIL"
+    else:
+        clip_val = "`N/A`"
+        clip_status = "INFO"
+
     lines = [
         f"## STEM Animation QA Report — **{badge}**",
+        "",
+        f"![STEM QA: {badge}]({badge_url})",
         "",
         f"- **Target:** `{report.target}`",
         f"- **Errors:** `{report.error_count}`",
         f"- **Warnings:** `{report.warn_count}`",
+        "",
+        "### Video / Media QA Check",
+        "",
+        "| Check | Value | Target / Spec | Status |",
+        "| :--- | :--- | :--- | :---: |",
+        f"| **Resolution** | {res_val} | `16:9` / `9:16` | **{res_status}** |",
+        f"| **FPS** | {fps_val} | `> 0 fps` | **{fps_status}** |",
+        f"| **Codec** | {codec_val} | declared container/codec | **{codec_status}** |",
+        f"| **Duration** | {dur_val} | `> 0 s` | **{dur_status}** |",
+        f"| **Peak dBFS** | {peak_val} | {peak_spec} | **{peak_status}** |",
+        f"| **Clipping** | {clip_val} | `0 sample(s)` | **{clip_status}** |",
+        "",
+        "### Module Results",
         "",
         "| Module | Status | Errors | Warnings |",
         "| :--- | :---: | :---: | :---: |",
@@ -62,6 +180,14 @@ def _format_markdown(report: QAReport) -> str:
         for _, f in all_findings:
             loc = f" (`{f.location}`)" if f.location else ""
             lines.append(f"- **{f.severity}** `{f.code}`{loc}: {f.message}")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "*Generated by [stem-animation-qa-cli](https://github.com/yibai2175-ai/stem-animation-qa-cli) — Yibai Studio / ActionBridge Labs*",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -79,6 +205,11 @@ def _add_common_output_args(parser: argparse.ArgumentParser) -> None:
         choices=("text", "json", "markdown"),
         default="text",
         help="Output format (default: text).",
+    )
+    parser.add_argument(
+        "--markdown",
+        action="store_true",
+        help="Shorthand for --format markdown (GitHub PR-comment report with shields.io badge and media QA table).",
     )
     parser.add_argument(
         "--output",
@@ -218,7 +349,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"stem-qa error: {exc}", file=sys.stderr)
         return 2
 
-    rendered = _render_report(report, args.format)
+    fmt = "markdown" if args.markdown else args.format
+    rendered = _render_report(report, fmt)
     if args.output:
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)

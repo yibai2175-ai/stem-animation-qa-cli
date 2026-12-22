@@ -408,6 +408,50 @@ class TestManifestAndCLI(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("Overall: PASS", proc.stdout)
 
+    def test_cli_markdown_flag_clean_and_buggy(self) -> None:
+        clean_manifest = REPO_ROOT / "examples" / "clean_manifest.json"
+        buf_ok = io.StringIO()
+        with redirect_stdout(buf_ok):
+            code_ok = main(["check", str(clean_manifest), "--markdown"])
+        self.assertEqual(code_ok, 0)
+        md_ok = buf_ok.getvalue()
+        self.assertIn("img.shields.io/badge/STEM_QA-PASS-brightgreen", md_ok)
+        self.assertIn("Video / Media QA Check", md_ok)
+        self.assertIn("| **Resolution** | `1920x1080` (`16:9`) |", md_ok)
+        self.assertIn("| **FPS** | `60 fps` |", md_ok)
+        self.assertIn("| **Codec** | `h264` |", md_ok)
+        self.assertIn("| **Duration** | `10.00 s` |", md_ok)
+        self.assertIn("| **Peak dBFS** | `-6.20 dBFS` |", md_ok)
+        self.assertIn("| **Clipping** | `0 sample(s)` |", md_ok)
+
+        buggy_manifest = REPO_ROOT / "examples" / "buggy_manifest.json"
+        buf_fail = io.StringIO()
+        with redirect_stdout(buf_fail):
+            code_fail = main(["check", str(buggy_manifest), "--markdown"])
+        self.assertEqual(code_fail, 1)
+        md_fail = buf_fail.getvalue()
+        self.assertIn("img.shields.io/badge/STEM_QA-FAIL-critical", md_fail)
+        self.assertIn("| **Resolution** | `1080x1920` (`9:16`) |", md_fail)
+        self.assertIn("| **FPS** | `24 fps` |", md_fail)
+        self.assertIn("| **Codec** | `mpeg4` |", md_fail)
+        self.assertIn("| **Duration** | `5.00 s` |", md_fail)
+        self.assertIn("| **Peak dBFS** | `0.00 dBFS` | `-6.0 +/- 3.0 dBFS` | **FAIL** |", md_fail)
+        self.assertIn("| **Clipping** | `42 sample(s)` | `0 sample(s)` | **FAIL** |", md_fail)
+
+    def test_cli_audio_markdown_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = Path(tmp) / "narration.wav"
+            _write_pcm16_wav(wav_path, sample_rate=48000, amplitude=0.5, duration_sec=0.2)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main(["audio", str(wav_path), "--markdown"])
+            self.assertEqual(code, 0)
+            md = buf.getvalue()
+            self.assertIn("img.shields.io/badge/STEM_QA-PASS-brightgreen", md)
+            self.assertIn("| **Duration** | `0.20 s` |", md)
+            self.assertIn("| **Clipping** | `0 sample(s)` | `0 sample(s)` | **PASS** |", md)
+            self.assertIn("| **Resolution** | `N/A` |", md)
+
 
 if __name__ == "__main__":
     unittest.main()
