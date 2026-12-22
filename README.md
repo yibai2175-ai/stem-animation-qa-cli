@@ -226,10 +226,12 @@ Looking for ready-to-render physics and algorithm animation pipelines, or custom
 
 | Resource | Details | Link |
 | :--- | :--- | :--- |
-| **Mega-Bundle `v4.0`** | Full STEM animation bundle — code `BUNDLE45` | [View Mega-Bundle (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Bundle `v6.4 Master`** | `438` entries across Packs 01–06 (incl. Packs 01–05 `v4.0`) — **`$135 → $45 w/ BUNDLE45`** | [View Bundle `v6.4 Master` (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Pack 03 `v4.0` — Visual Algorithms Suite** | 7 pure-NumPy visual algorithm scripts — `$14 w/ ALGO14` | [View Pack 03 `v4.0` (`ALGO14`)](https://yibai4.gumroad.com/l/nvhfdx) |
 | **Custom Animation (`$79` / `$149`)** | Commissioned physics/STEM animations tailored to your deck or video | [Order Custom (`kodakm`)](https://yibai4.gumroad.com/l/kodakm) |
-| **Interactive Physics Lab (`/lab`)** | Live browser-based 60fps physics simulations | [Open `/lab`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab) |
+| **24-Model Interactive Physics Lab (`/lab`)** | Live browser-based 60fps physics simulations (`#lab-featured-strip` & `?model=` permalinks) | [Open `/lab#lab-featured-strip`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | Rendered 1080p physics animation gallery | [Open `/showcase`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
+| **Free Browser Tools & MCP Playground** | `28/28` EN/JP browser tools · `19` live `/mcp` tools | [EN `/tools/`](https://yibai2175-ai.github.io/tools/) · [JP `/jp/tools/`](https://yibai2175-ai.github.io/jp/tools/) · [`/playground`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground) |
 
 More open-source tools: [github.com/yibai2175-ai](https://github.com/yibai2175-ai) · Contact: `yibai2175@gmail.com`
 
@@ -237,13 +239,14 @@ More open-source tools: [github.com/yibai2175-ai](https://github.com/yibai2175-a
 
 ## Live 24-Model Interactive Physics Lab & STEM Kits
 
-Explore 24 deterministic, browser-native 60fps physics and math simulations (zero install, dark cinema & lecture paper themes, `1920x1080` PNG & WebM export) alongside our production STEM kits:
+Explore 24 deterministic, browser-native 60fps physics and math simulations (zero install, dark cinema & lecture paper themes, `#lab-featured-strip` & `?model=` permalinks, `1920x1080` PNG & WebM export) alongside our production STEM kits:
 
 | Resource | Link |
 | :--- | :--- |
-| **Live 24-Model Interactive Physics Lab (`/lab`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab) |
+| **Live 24-Model Interactive Physics Lab (`/lab`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
-| **All-Access STEM & MCP Mega-Bundle (Packs 01-06)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Live MCP Playground (`19` `/mcp` tools)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground) |
+| **Bundle `v6.4 Master` (`438` entries, `$135 → $45 w/ BUNDLE45`)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
 
 ---
 
