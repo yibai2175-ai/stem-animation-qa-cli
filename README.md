@@ -1,8 +1,19 @@
 # stem-animation-qa-cli
 
+[![CI](https://github.com/yibai2175-ai/stem-animation-qa-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/yibai2175-ai/stem-animation-qa-cli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Pure-Python QA CLI, library, and composite GitHub Action for STEM animation scripts and render manifests. Zero required dependencies (Python 3.9+ standard library only), with optional extras for `fontTools` and `numpy`.
 
 Built by **Yibai Studio** / **ActionBridge Labs** · MIT Licensed.
+
+---
+
+## Visual Preview & Case Study
+
+![Broadcast-Grade Physics Animations in Pure Python Without TeXLive](https://yibai2175-ai.github.io/assets/devto/fig_5306140.png)
+
+> **See this verification & visual pipeline in production:** [SymPy-Verified STEM Physics Explainer Reel Case Study](https://yibai2175-ai.github.io/case-studies/stem-physics-explainer-reel/)
 
 ---
 
