@@ -226,13 +226,13 @@ Looking for ready-to-render physics and algorithm animation pipelines, or custom
 
 | Resource | Details | Link |
 | :--- | :--- | :--- |
-| **Mega-Bundle `v6.4 Master`** | `438` entries across Packs 01–06 (incl. Packs 01–05 `v4.0`) — **`$135 → $45 w/ BUNDLE45`** (`67% OFF`, reg. `$59`) | [View Mega-Bundle `v6.4 Master` (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
-| **Pack 03 `v4.0` — Visual Algorithms Suite** | 7 pure-NumPy visual algorithm scripts — `$14 w/ ALGO14` | [View Pack 03 `v4.0` (`ALGO14`)](https://yibai4.gumroad.com/l/nvhfdx) |
+| **All-Access Bundle `v5.0` (Packs 01–06)** | `341` entries (`338` files across Packs 01–06) — **`$135 → $45 w/ BUNDLE45`** (`67% OFF`, reg. `$59`; individual codes: `EARLY19`, `ALGO14`, `CALC14`, `DECK9`, `MCP19`) | [View All-Access Bundle `v5.0` (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Pack 03 `v2.0` — Visual Algorithms Suite** | 7 pure-NumPy visual algorithm scripts — `$14 w/ ALGO14` | [View Pack 03 `v2.0` (`ALGO14`)](https://yibai4.gumroad.com/l/nvhfdx) |
 | **Custom Animation (`$79` / `$149`)** | Commissioned physics/STEM animations tailored to your deck or video | [Order Custom (`kodakm`)](https://yibai4.gumroad.com/l/kodakm) |
 | **24-Model Interactive Physics Lab (`/lab v6.5`)** | Live browser-based 60fps physics simulations (`#lab-featured-strip` & `?model=` permalinks) | [Open `/lab#lab-featured-strip`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | Rendered 1080p physics animation gallery | [Open `/showcase`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
-| **Free Browser Tools & MCP Playground (`actionbridge-mcp` `v2.2.0`)** | `30/30` EN/JP browser tools (`60` localized pages, `135` sitemap routes, `60/60` reciprocal `hreflang`) · `22` live read-only `/mcp` tools (`44` presets + 1-click Markdown Audit Report + `?tool=&preset=&autorun=1` deep links) | [EN `/tools/`](https://yibai2175-ai.github.io/tools/) · [JP `/jp/tools/`](https://yibai2175-ai.github.io/jp/tools/) · [`/playground`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground) |
-| **Glama MCP Connector** | ActionBridge MCP remote connector directory listing | [Glama MCP Connector](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
+| **Free Browser Tools & MCP Playground (`actionbridge-mcp` `v2.2.0`)** | `30/30` EN/JP browser tools (`60` localized pages, `135` sitemap routes, `60/60` reciprocal `hreflang`) · `22` live read-only `/mcp` tools (`44` presets, `5,883` tok / `95/100 PASS`, `BURIED_NORMATIVE_CONSTRAINT`, `HTTPS_DOWNGRADE_REDIRECT`, `BROWSER_ORIGIN_BLOCKED`) | [EN `/tools/`](https://yibai2175-ai.github.io/tools/) · [JP `/jp/tools/`](https://yibai2175-ai.github.io/jp/tools/) · [Dogfood preset](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
+| **Glama MCP Connector (`TDQS 4.2/5.0`)** | ActionBridge MCP remote connector directory listing | [Glama MCP Connector](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
 
 More open-source tools: [github.com/yibai2175-ai](https://github.com/yibai2175-ai) · Contact: `yibai2175@gmail.com`
 
@@ -246,9 +246,9 @@ Explore 24 deterministic, browser-native 60fps physics and math simulations (zer
 | :--- | :--- |
 | **Live 24-Model Interactive Physics Lab (`/lab v6.5`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
-| **Live MCP Playground (`22` `/mcp` tools, `44` presets + deep links)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground) |
-| **Glama MCP Connector** | [glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
-| **Mega-Bundle `v6.4 Master` (`438` entries, `$135 → $45 w/ BUNDLE45`, `67% OFF`, reg. `$59`)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Live MCP Playground (`actionbridge-mcp` `v2.2.0`, `22` `/mcp` tools, `5,883` tok / `95/100 PASS`)** | [Dogfood Audit (`?tool=audit_mcp_token_budget&preset=dogfood`)](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
+| **Glama MCP Connector (`TDQS 4.2/5.0`)** | [glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
+| **All-Access Bundle `v5.0` (Packs 01–06, `341` entries, `$135 → $45 w/ BUNDLE45`, reg. `$59`)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
 
 ---
 
