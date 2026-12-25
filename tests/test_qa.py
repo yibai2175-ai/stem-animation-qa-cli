@@ -16,13 +16,19 @@ from pathlib import Path
 from unittest import mock
 
 from stem_qa import (
+    CheckReport,
+    DELIVERY_PRESETS,
+    Finding,
+    QAReport,
     check_audio_samples,
     check_audio_wav,
     check_glyph_coverage,
     check_latex_source,
     check_manifest,
     check_numerical,
+    check_production_advisories,
     check_safe_zones,
+    resolve_delivery_preset,
 )
 from stem_qa.cli import main
 
@@ -451,6 +457,301 @@ class TestManifestAndCLI(unittest.TestCase):
             self.assertIn("| **Duration** | `0.20 s` |", md)
             self.assertIn("| **Clipping** | `0 sample(s)` | `0 sample(s)` | **PASS** |", md)
             self.assertIn("| **Resolution** | `N/A` |", md)
+
+
+class TestDeliveryPresets(unittest.TestCase):
+    def test_delivery_preset_aliases_resolve(self) -> None:
+        for alias in ("youtube", "YOUTUBE", "youtube-16x9", "youtube_16_9", "yt", "16:9"):
+            resolved = resolve_delivery_preset(alias)
+            self.assertIsNotNone(resolved, msg=alias)
+            assert resolved is not None
+            self.assertEqual(resolved[0], "youtube")
+            self.assertEqual((resolved[1]["width"], resolved[1]["height"]), (1920, 1080))
+        for alias in ("shorts", "tiktok", "tiktok-9x16", "tiktok_9_16", "reels", "9:16"):
+            resolved = resolve_delivery_preset(alias)
+            self.assertIsNotNone(resolved, msg=alias)
+            assert resolved is not None
+            self.assertEqual(resolved[0], "shorts")
+            self.assertEqual((resolved[1]["width"], resolved[1]["height"]), (1080, 1920))
+        self.assertIsNone(resolve_delivery_preset("cinema-4k"))
+        self.assertIn("youtube", DELIVERY_PRESETS)
+        self.assertIn("shorts", DELIVERY_PRESETS)
+
+    def test_youtube_16_9_preset_pass(self) -> None:
+        spec = {
+            "width": 1920,
+            "height": 1080,
+            "elements": [
+                {"id": "title", "role": "title", "x": 120, "y": 80, "w": 1200, "h": 110, "font_px": 48},
+                {"id": "caption", "role": "caption", "x": 260, "y": 860, "w": 1400, "h": 120, "font_px": 32},
+            ],
+        }
+        rep = check_safe_zones(spec, preset="youtube")
+        self.assertTrue(rep.passed, msg=str(rep.findings))
+        self.assertEqual(rep.warn_count, 0)
+        self.assertEqual(rep.metrics["preset"], "youtube")
+        self.assertEqual(rep.metrics["target_resolution"], "1920x1080")
+        self.assertTrue(rep.metrics["margins_checked"])
+
+    def test_shorts_9_16_preset_pass(self) -> None:
+        spec = {
+            "width": 1080,
+            "height": 1920,
+            "elements": [
+                {"id": "title", "role": "title", "x": 80, "y": 200, "w": 840, "h": 140, "font_px": 42},
+                {"id": "caption", "role": "caption", "x": 96, "y": 1350, "w": 780, "h": 220, "font_px": 32},
+            ],
+        }
+        rep = check_safe_zones(spec, preset="tiktok")
+        self.assertTrue(rep.passed, msg=str(rep.findings))
+        self.assertEqual(rep.warn_count, 0)
+        self.assertEqual(rep.metrics["preset"], "shorts")
+        self.assertEqual(rep.metrics["target_resolution"], "1080x1920")
+
+    def test_preset_resolution_mismatch_warns(self) -> None:
+        spec = {
+            "width": 1280,
+            "height": 720,
+            "elements": [{"id": "title", "role": "title", "x": 100, "y": 60, "w": 900, "h": 100}],
+        }
+        rep = check_safe_zones(spec, preset="youtube")
+        self.assertTrue(rep.passed)
+        codes = {f.code for f in rep.findings}
+        self.assertIn("SAFE_ZONE_PRESET_RESOLUTION", codes)
+        self.assertIn("SAFE_ZONE_SCALED_PRESET", codes)
+
+    def test_preset_aspect_mismatch_errors(self) -> None:
+        spec = {"width": 1080, "height": 1920, "elements": []}
+        rep = check_safe_zones(spec, preset="youtube")
+        self.assertFalse(rep.passed)
+        codes = {f.code for f in rep.findings}
+        self.assertIn("SAFE_ZONE_ASPECT_MISMATCH", codes)
+        self.assertIn("SAFE_ZONE_PRESET_RESOLUTION", codes)
+
+    def test_unknown_preset_errors(self) -> None:
+        rep = check_safe_zones({"width": 1920, "height": 1080}, preset="imax")
+        self.assertFalse(rep.passed)
+        self.assertIn("SAFE_ZONE_UNKNOWN_PRESET", {f.code for f in rep.findings})
+
+    def test_shorts_margin_advisory_flags_ui_overlap(self) -> None:
+        spec = {
+            "width": 1080,
+            "height": 1920,
+            "elements": [
+                {"id": "edge_hud", "role": "hud", "x": 64, "y": 200, "w": 956, "h": 100},
+                {"id": "low_title", "role": "title", "x": 80, "y": 1520, "w": 760, "h": 100},
+            ],
+        }
+        rep = check_safe_zones(spec, preset="shorts")
+        margin_warnings = [f for f in rep.findings if f.code == "SAFE_ZONE_MARGIN_ADVISORY"]
+        self.assertEqual(len(margin_warnings), 2)
+        self.assertIn("right=", margin_warnings[0].message)
+        self.assertIn("bottom=", margin_warnings[1].message)
+
+    def test_custom_margin_spec_and_min_observed_metrics(self) -> None:
+        spec = {
+            "width": 1920,
+            "height": 1080,
+            "margins": {"left": 150, "right": 150, "top": 100, "bottom": 100},
+            "elements": [
+                {"id": "tight_title", "role": "title", "x": 120, "y": 80, "w": 1600, "h": 120},
+            ],
+        }
+        rep = check_safe_zones(spec)
+        self.assertTrue(rep.passed)
+        self.assertIn("SAFE_ZONE_MARGIN_ADVISORY", {f.code for f in rep.findings})
+        self.assertEqual(
+            rep.metrics["min_element_margins"],
+            {"left": 120.0, "right": 200.0, "top": 80.0, "bottom": 880.0},
+        )
+
+    def test_odd_dimension_warning_for_h264(self) -> None:
+        rep = check_safe_zones({"width": 1921, "height": 1080, "aspect": "16:9"})
+        self.assertTrue(rep.passed)
+        self.assertIn("SAFE_ZONE_ODD_DIMENSION", {f.code for f in rep.findings})
+
+
+class TestProductionAdvisories(unittest.TestCase):
+    def test_clean_manifest_advisories_pass_zero_warnings(self) -> None:
+        data = json.loads((REPO_ROOT / "examples" / "clean_manifest.json").read_text(encoding="utf-8"))
+        rep = check_production_advisories(data, preset="youtube")
+        self.assertTrue(rep.passed, msg=str(rep.findings))
+        self.assertEqual(rep.warn_count, 0)
+        self.assertEqual(rep.metrics["preset"], "youtube")
+        self.assertEqual(rep.metrics["duration_sec"], 10.0)
+        self.assertEqual(rep.metrics["elements_margin_violations"], 0)
+
+    def test_fps_advisories_and_invalid_fps(self) -> None:
+        low = check_production_advisories({"video": {"fps": 12}})
+        self.assertIn("PROD_FPS_LOW", {f.code for f in low.findings})
+        self.assertIn("PROD_FPS_NONSTANDARD", {f.code for f in low.findings})
+
+        weird = check_production_advisories({"video": {"fps": 37}})
+        self.assertIn("PROD_FPS_NONSTANDARD", {f.code for f in weird.findings})
+
+        over = check_production_advisories({"video": {"fps": 120}}, preset="shorts")
+        self.assertIn("PROD_FPS_ABOVE_PRESET", {f.code for f in over.findings})
+
+        invalid = check_production_advisories({"video": {"fps": 0}})
+        self.assertFalse(invalid.passed)
+        self.assertIn("PROD_FPS_INVALID", {f.code for f in invalid.findings})
+
+    def test_duration_and_av_sync_advisories(self) -> None:
+        short = check_production_advisories({"video": {"duration_sec": 0.4}})
+        self.assertIn("PROD_DURATION_SHORT", {f.code for f in short.findings})
+
+        long_short = check_production_advisories({"video": {"duration_sec": 240}}, preset="shorts")
+        self.assertIn("PROD_DURATION_OVER_PRESET", {f.code for f in long_short.findings})
+
+        mismatch = check_production_advisories(
+            {
+                "video": {"duration_sec": 10.0},
+                "audio": {"sample_rate": 48000, "channels": 2, "num_samples": 480000},  # 5.0 s
+            }
+        )
+        self.assertIn("PROD_AV_DURATION_MISMATCH", {f.code for f in mismatch.findings})
+
+        bad = check_production_advisories({"video": {"duration_sec": -2.0}})
+        self.assertFalse(bad.passed)
+        self.assertIn("PROD_DURATION_INVALID", {f.code for f in bad.findings})
+
+    def test_audio_stream_sanity_advisories(self) -> None:
+        unusual = check_production_advisories(
+            {
+                "audio": {
+                    "sample_rate": 22050,
+                    "channels": 6,
+                    "bitrate_kbps": 64,
+                    "codec": "vorbis_legacy",
+                    "num_samples": 0,
+                }
+            }
+        )
+        codes = {f.code for f in unusual.findings}
+        self.assertIn("PROD_AUDIO_SAMPLE_RATE_ADVISORY", codes)
+        self.assertIn("PROD_AUDIO_CHANNELS_ADVISORY", codes)
+        self.assertIn("PROD_AUDIO_LOW_BITRATE", codes)
+        self.assertIn("PROD_AUDIO_CODEC_ADVISORY", codes)
+        self.assertIn("PROD_AUDIO_EMPTY_STREAM", codes)
+
+        preset_sr = check_production_advisories(
+            {"audio": {"sample_rate": 44100, "channels": 2, "num_samples": 88200}},
+            preset="youtube",
+        )
+        self.assertIn("PROD_AUDIO_SAMPLE_RATE_ADVISORY", {f.code for f in preset_sr.findings})
+
+        impossible = check_production_advisories(
+            {"audio": {"sample_rate": 48000, "channels": 2, "peak_dbfs": -12.0, "rms_dbfs": -6.0, "clip_count": -1}}
+        )
+        self.assertFalse(impossible.passed)
+        bad_codes = {f.code for f in impossible.findings}
+        self.assertIn("PROD_AUDIO_LEVEL_INCONSISTENT", bad_codes)
+        self.assertIn("PROD_AUDIO_STREAM_INVALID", bad_codes)
+
+    def test_missing_audio_is_info_only(self) -> None:
+        rep = check_production_advisories({"video": {"fps": 30, "duration_sec": 5.0}})
+        self.assertTrue(rep.passed)
+        self.assertEqual(rep.warn_count, 0)
+        info_codes = {f.code for f in rep.findings if f.severity == "INFO"}
+        self.assertIn("PROD_AUDIO_MISSING", info_codes)
+
+    def test_production_safe_margin_intrusion(self) -> None:
+        fallback = check_production_advisories(
+            {
+                "safe_zone": {
+                    "width": 1920,
+                    "height": 1080,
+                    "elements": [{"id": "corner", "x": 10, "y": 10, "w": 400, "h": 100}],
+                }
+            }
+        )
+        self.assertIn("PROD_SAFE_MARGIN_INTRUSION", {f.code for f in fallback.findings})
+        self.assertEqual(fallback.metrics["elements_margin_violations"], 1)
+
+        shorts = check_production_advisories(
+            {
+                "safe_zone": {
+                    "width": 1080,
+                    "height": 1920,
+                    "elements": [{"id": "bottom_bar", "x": 80, "y": 1600, "w": 800, "h": 120}],
+                }
+            },
+            preset="shorts",
+        )
+        self.assertIn("PROD_SAFE_MARGIN_INTRUSION", {f.code for f in shorts.findings})
+
+
+class TestDeterministicJsonAndPresetCLI(unittest.TestCase):
+    def test_deterministic_json_byte_identical_across_key_and_finding_order(self) -> None:
+        rep_a = check_numerical({"arrays": {"z_arr": [1.0, "NaN"], "a_arr": [2.0, "Inf"]}})
+        rep_b = check_numerical({"arrays": {"a_arr": [2.0, "Inf"], "z_arr": [1.0, "NaN"]}})
+        self.assertEqual(rep_a.to_json(), rep_b.to_json())
+
+        c1 = CheckReport(
+            module="demo",
+            findings=[
+                Finding(module="demo", code="Z_WARN", severity="WARN", message="warn", location="b"),
+                Finding(module="demo", code="A_ERR", severity="ERROR", message="err", location="a"),
+                Finding(module="demo", code="I_NOTE", severity="INFO", message="info", location="c"),
+            ],
+            metrics={"z": 1, "a": 2},
+        )
+        c2 = CheckReport(
+            module="demo",
+            findings=[
+                Finding(module="demo", code="I_NOTE", severity="INFO", message="info", location="c"),
+                Finding(module="demo", code="A_ERR", severity="ERROR", message="err", location="a"),
+                Finding(module="demo", code="Z_WARN", severity="WARN", message="warn", location="b"),
+            ],
+            metrics={"a": 2, "z": 1},
+        )
+        q1 = QAReport(target="t", checks=[c1], metadata={"k2": 2, "k1": 1})
+        q2 = QAReport(target="t", checks=[c2], metadata={"k1": 1, "k2": 2})
+        self.assertEqual(q1.to_json(), q2.to_json())
+        parsed = json.loads(q1.to_json())
+        self.assertEqual([f["severity"] for f in parsed["checks"][0]["findings"]], ["ERROR", "WARN", "INFO"])
+
+    def test_deterministic_json_rejects_nan_values(self) -> None:
+        bad = CheckReport(module="demo", metrics={"bad_val": float("nan")})
+        with self.assertRaises(ValueError):
+            bad.to_json()
+
+    def test_cli_preset_and_advisories_flags(self) -> None:
+        clean_manifest = REPO_ROOT / "examples" / "clean_manifest.json"
+        buf1 = io.StringIO()
+        buf2 = io.StringIO()
+        with redirect_stdout(buf1):
+            rc1 = main(["check", str(clean_manifest), "--preset", "youtube", "--advisories", "--format", "json"])
+        with redirect_stdout(buf2):
+            rc2 = main(["check", str(clean_manifest), "--preset", "youtube", "--advisories", "--format", "json"])
+        self.assertEqual(rc1, 0)
+        self.assertEqual(rc2, 0)
+        self.assertEqual(buf1.getvalue(), buf2.getvalue())
+        payload = json.loads(buf1.getvalue())
+        self.assertEqual(payload["status"], "PASS")
+        self.assertEqual(payload["warn_count"], 0)
+        self.assertEqual(len(payload["checks"]), 6)
+        self.assertEqual(payload["checks"][-1]["module"], "production")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sz_path = Path(tmp) / "shorts.json"
+            sz_path.write_text(
+                json.dumps(
+                    {
+                        "width": 1080,
+                        "height": 1920,
+                        "elements": [{"id": "t", "role": "title", "x": 80, "y": 200, "w": 840, "h": 120}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            sz_buf = io.StringIO()
+            with redirect_stdout(sz_buf):
+                rc_sz = main(["safe-zone", str(sz_path), "--preset", "tiktok", "--format", "json"])
+            self.assertEqual(rc_sz, 0)
+            sz_payload = json.loads(sz_buf.getvalue())
+            self.assertEqual(sz_payload["checks"][0]["metrics"]["preset"], "shorts")
+            self.assertEqual(sz_payload["checks"][0]["metrics"]["target_resolution"], "1080x1920")
 
 
 if __name__ == "__main__":

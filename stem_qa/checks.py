@@ -26,6 +26,36 @@ SEVERITY_ERROR = "ERROR"
 SEVERITY_WARN = "WARN"
 SEVERITY_INFO = "INFO"
 
+_SEVERITY_RANK: Dict[str, int] = {
+    SEVERITY_ERROR: 0,
+    SEVERITY_WARN: 1,
+    SEVERITY_INFO: 2,
+}
+
+
+def _sorted_findings(findings: Sequence["Finding"]) -> List["Finding"]:
+    """Return findings in a deterministic canonical order."""
+    return sorted(
+        findings,
+        key=lambda f: (
+            _SEVERITY_RANK.get(f.severity, 3),
+            f.code,
+            f.location,
+            f.message,
+        ),
+    )
+
+
+def _dump_deterministic_json(payload: Mapping[str, Any], *, indent: int = 2) -> str:
+    """Serialize a report payload to deterministic, RFC-8259-compliant JSON."""
+    return json.dumps(
+        payload,
+        indent=indent,
+        sort_keys=True,
+        ensure_ascii=True,
+        allow_nan=False,
+    )
+
 
 @dataclass
 class Finding:
@@ -76,8 +106,12 @@ class CheckReport:
             "error_count": self.error_count,
             "warn_count": self.warn_count,
             "metrics": self.metrics,
-            "findings": [f.to_dict() for f in self.findings],
+            "findings": [f.to_dict() for f in _sorted_findings(self.findings)],
         }
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialize this module report to deterministic JSON."""
+        return _dump_deterministic_json(self.to_dict(), indent=indent)
 
 
 @dataclass
@@ -111,6 +145,10 @@ class QAReport:
         if self.metadata:
             payload["metadata"] = self.metadata
         return payload
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialize the aggregated report to deterministic JSON."""
+        return _dump_deterministic_json(self.to_dict(), indent=indent)
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +441,64 @@ SAFE_ZONE_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
+DELIVERY_PRESETS: Dict[str, Dict[str, Any]] = {
+    "youtube": {
+        "label": "YouTube 16:9",
+        "aspect": "16:9",
+        "width": 1920,
+        "height": 1080,
+        "standard_fps": (23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 120.0),
+        "min_fps": 24.0,
+        "max_fps": 60.0,
+        "min_duration_sec": 1.0,
+        "max_duration_sec": 43200.0,
+        "recommended_sample_rate": 48000,
+        "recommended_channels": (1, 2),
+        "min_margins": {"left": 96.0, "right": 96.0, "top": 54.0, "bottom": 54.0},
+    },
+    "shorts": {
+        "label": "TikTok/Shorts 9:16",
+        "aspect": "9:16",
+        "width": 1080,
+        "height": 1920,
+        "standard_fps": (23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 120.0),
+        "min_fps": 24.0,
+        "max_fps": 60.0,
+        "min_duration_sec": 1.0,
+        "max_duration_sec": 180.0,
+        "recommended_sample_rate": 48000,
+        "recommended_channels": (1, 2),
+        "min_margins": {"left": 64.0, "right": 120.0, "top": 160.0, "bottom": 320.0},
+    },
+}
+
+_DELIVERY_PRESET_ALIASES: Dict[str, str] = {
+    "youtube": "youtube",
+    "youtube-16x9": "youtube",
+    "youtube_16_9": "youtube",
+    "youtube-16:9": "youtube",
+    "yt": "youtube",
+    "16:9": "youtube",
+    "shorts": "shorts",
+    "tiktok": "shorts",
+    "tiktok-9x16": "shorts",
+    "tiktok_9_16": "shorts",
+    "tiktok-9:16": "shorts",
+    "tiktok-shorts": "shorts",
+    "tiktok_shorts": "shorts",
+    "reels": "shorts",
+    "9:16": "shorts",
+}
+
+
+def resolve_delivery_preset(name: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """Resolve a delivery preset name or alias to ``(canonical_key, preset_dict)``."""
+    key = _DELIVERY_PRESET_ALIASES.get(str(name).strip().lower())
+    if key is None:
+        return None
+    return key, DELIVERY_PRESETS[key]
+
+
 def _normalize_box(raw: Mapping[str, Any]) -> Optional[Tuple[float, float, float, float]]:
     """Normalize either (x, y, w, h) or (x0, y0, x1, y1) box representation."""
     if all(k in raw for k in ("x", "y", "w", "h")):
@@ -425,18 +521,100 @@ def _scale_box(
     return x0, y0, x1, y1
 
 
+def _parse_margin_spec(raw: Any, scale_x: float = 1.0, scale_y: float = 1.0) -> Optional[Dict[str, float]]:
+    """Parse an edge margin specification (scalar px or mapping) scaled to frame size."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        if not math.isfinite(val) or val < 0:
+            return None
+        return {
+            "left": val * scale_x,
+            "right": val * scale_x,
+            "top": val * scale_y,
+            "bottom": val * scale_y,
+        }
+    if isinstance(raw, Mapping):
+        out: Dict[str, float] = {}
+        for side, scale in (("left", scale_x), ("right", scale_x), ("top", scale_y), ("bottom", scale_y)):
+            val = raw.get(side, 0.0)
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)) or float(val) < 0:
+                return None
+            out[side] = float(val) * scale
+        return out
+    return None
+
+
+def _check_element_margins(
+    elem_id: str,
+    coords: Tuple[float, float, float, float],
+    width: float,
+    height: float,
+    min_margins: Mapping[str, float],
+) -> List[str]:
+    """Return human-readable margin violations for a box against minimum edge margins."""
+    x0, y0, x1, y1 = coords
+    actual = {
+        "left": x0,
+        "right": width - x1,
+        "top": y0,
+        "bottom": height - y1,
+    }
+    violations: List[str] = []
+    for side in ("left", "right", "top", "bottom"):
+        req = float(min_margins[side])
+        if actual[side] < req - 1e-6:
+            violations.append(f"{side}={actual[side]:.1f}px < {req:.1f}px")
+    return violations
+
+
 def check_safe_zones(
     spec: Mapping[str, Any],
     *,
     expected_aspect: Optional[str] = None,
     aspect_tol: float = 0.01,
     min_font_px: float = 18.0,
+    preset: Optional[str] = None,
 ) -> CheckReport:
-    """Validate resolution, aspect ratio, and element safe-zone margins."""
+    """Validate resolution, aspect ratio, delivery preset, and element safe-zone margins."""
     findings: List[Finding] = []
     width = float(spec.get("width", 0))
     height = float(spec.get("height", 0))
     aspect = str(expected_aspect or spec.get("aspect", "")).strip()
+
+    raw_preset = preset if preset is not None else spec.get("preset")
+    resolved_preset_key: Optional[str] = None
+    resolved_preset: Optional[Dict[str, Any]] = None
+    if raw_preset is not None and str(raw_preset).strip():
+        resolved = resolve_delivery_preset(str(raw_preset))
+        if resolved is None:
+            findings.append(
+                Finding(
+                    module="safe_zone",
+                    code="SAFE_ZONE_UNKNOWN_PRESET",
+                    severity=SEVERITY_ERROR,
+                    message=(
+                        f"Unknown delivery preset '{raw_preset}'; supported presets are "
+                        "youtube (16:9 1920x1080) and shorts/tiktok (9:16 1080x1920)."
+                    ),
+                    location="frame",
+                )
+            )
+            return CheckReport(
+                module="safe_zone",
+                findings=findings,
+                metrics={
+                    "width": width,
+                    "height": height,
+                    "aspect": aspect,
+                    "preset": str(raw_preset).strip(),
+                    "elements_checked": 0,
+                },
+            )
+        resolved_preset_key, resolved_preset = resolved
+        if not aspect:
+            aspect = str(resolved_preset["aspect"])
 
     if width <= 0 or height <= 0:
         findings.append(
@@ -452,6 +630,20 @@ def check_safe_zones(
             module="safe_zone",
             findings=findings,
             metrics={"width": width, "height": height, "aspect": aspect, "elements_checked": 0},
+        )
+
+    if (width.is_integer() and int(width) % 2 != 0) or (height.is_integer() and int(height) % 2 != 0):
+        findings.append(
+            Finding(
+                module="safe_zone",
+                code="SAFE_ZONE_ODD_DIMENSION",
+                severity=SEVERITY_WARN,
+                message=(
+                    f"Frame {int(width)}x{int(height)} has an odd dimension; "
+                    "H.264/yuv420p encoders require even width and height."
+                ),
+                location="frame",
+            )
         )
 
     actual_ratio = width / height
@@ -476,8 +668,8 @@ def check_safe_zones(
                 metrics={"width": int(width), "height": int(height), "actual_ratio": round(actual_ratio, 4)},
             )
 
-    preset = SAFE_ZONE_PRESETS.get(aspect)
-    if preset is None:
+    preset_cfg = SAFE_ZONE_PRESETS.get(aspect)
+    if preset_cfg is None:
         findings.append(
             Finding(
                 module="safe_zone",
@@ -493,7 +685,7 @@ def check_safe_zones(
             metrics={"width": int(width), "height": int(height), "aspect": aspect},
         )
 
-    target_ratio = float(preset["ratio"])
+    target_ratio = float(preset_cfg["ratio"])
     if abs(actual_ratio - target_ratio) > aspect_tol:
         findings.append(
             Finding(
@@ -508,7 +700,23 @@ def check_safe_zones(
             )
         )
 
-    if int(width) != preset["width"] or int(height) != preset["height"]:
+    if resolved_preset is not None and (
+        int(width) != resolved_preset["width"] or int(height) != resolved_preset["height"]
+    ):
+        findings.append(
+            Finding(
+                module="safe_zone",
+                code="SAFE_ZONE_PRESET_RESOLUTION",
+                severity=SEVERITY_WARN,
+                message=(
+                    f"Frame {int(width)}x{int(height)} does not match {resolved_preset['label']} "
+                    f"preset target resolution {resolved_preset['width']}x{resolved_preset['height']}."
+                ),
+                location="frame",
+            )
+        )
+
+    if int(width) != preset_cfg["width"] or int(height) != preset_cfg["height"]:
         findings.append(
             Finding(
                 module="safe_zone",
@@ -516,18 +724,26 @@ def check_safe_zones(
                 severity=SEVERITY_INFO,
                 message=(
                     f"Scaling {aspect} safe-zone preset from "
-                    f"{preset['width']}x{preset['height']} to {int(width)}x{int(height)}."
+                    f"{preset_cfg['width']}x{preset_cfg['height']} to {int(width)}x{int(height)}."
                 ),
                 location="frame",
             )
         )
 
-    scale_x = width / float(preset["width"])
-    scale_y = height / float(preset["height"])
-    preset_boxes: Dict[str, Dict[str, float]] = preset["boxes"]
+    scale_x = width / float(preset_cfg["width"])
+    scale_y = height / float(preset_cfg["height"])
+    preset_boxes: Dict[str, Dict[str, float]] = preset_cfg["boxes"]
+
+    effective_margins: Optional[Dict[str, float]] = None
+    explicit_margins = spec.get("margins", spec.get("safe_margin_px"))
+    if explicit_margins is not None:
+        effective_margins = _parse_margin_spec(explicit_margins, 1.0, 1.0)
+    elif resolved_preset is not None:
+        effective_margins = _parse_margin_spec(resolved_preset["min_margins"], scale_x, scale_y)
 
     elements = spec.get("elements", [])
     checked = 0
+    min_observed: Optional[Dict[str, float]] = None
     for idx, elem in enumerate(elements):
         checked += 1
         elem_id = str(elem.get("id", f"element_{idx}"))
@@ -557,6 +773,18 @@ def check_safe_zones(
                 )
             )
             continue
+
+        elem_margins = {
+            "left": x0,
+            "right": width - x1,
+            "top": y0,
+            "bottom": height - y1,
+        }
+        if min_observed is None:
+            min_observed = dict(elem_margins)
+        else:
+            for side in ("left", "right", "top", "bottom"):
+                min_observed[side] = min(min_observed[side], elem_margins[side])
 
         if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
             findings.append(
@@ -602,6 +830,24 @@ def check_safe_zones(
                 )
             )
 
+        if effective_margins is not None:
+            margin_violations = _check_element_margins(elem_id, coords, width, height, effective_margins)
+            if margin_violations:
+                label = resolved_preset["label"] if resolved_preset is not None else "custom safe margin"
+                findings.append(
+                    Finding(
+                        module="safe_zone",
+                        code="SAFE_ZONE_MARGIN_ADVISORY",
+                        severity=SEVERITY_WARN,
+                        message=(
+                            f"Element '{elem_id}' encroaches on {label} margins: "
+                            + ", ".join(margin_violations)
+                            + "."
+                        ),
+                        location=elem_id,
+                    )
+                )
+
         if "font_px" in elem and elem["font_px"] is not None:
             font_px = float(elem["font_px"])
             scaled_min = min_font_px * min(scale_x, scale_y)
@@ -626,6 +872,14 @@ def check_safe_zones(
         "actual_ratio": round(actual_ratio, 4),
         "elements_checked": checked,
     }
+    if resolved_preset is not None and resolved_preset_key is not None:
+        metrics["preset"] = resolved_preset_key
+        metrics["preset_label"] = resolved_preset["label"]
+        metrics["target_resolution"] = f"{resolved_preset['width']}x{resolved_preset['height']}"
+    if effective_margins is not None:
+        metrics["margins_checked"] = True
+    if min_observed is not None:
+        metrics["min_element_margins"] = {k: round(v, 1) for k, v in min_observed.items()}
     for key in ("fps", "codec", "duration_sec"):
         if key in spec and spec[key] is not None:
             metrics[key] = spec[key]
@@ -829,7 +1083,7 @@ def check_numerical(
 
     arrays = spec.get("arrays", {})
     if isinstance(arrays, Mapping):
-        for name, raw_arr in arrays.items():
+        for name, raw_arr in sorted(arrays.items(), key=lambda kv: str(kv[0])):
             try:
                 vals = _flatten_numeric(raw_arr)
             except (TypeError, ValueError) as exc:
@@ -1409,7 +1663,12 @@ def check_glyph_file(
 # Manifest runner (runs all configured modules)
 # ---------------------------------------------------------------------------
 
-def check_manifest(manifest_path: Union[str, Path]) -> QAReport:
+def check_manifest(
+    manifest_path: Union[str, Path],
+    *,
+    preset: Optional[str] = None,
+    include_advisories: bool = False,
+) -> QAReport:
     """Load a JSON render manifest and execute every declared QA module."""
     path = Path(manifest_path)
     base_dir = path.parent
@@ -1425,6 +1684,18 @@ def check_manifest(manifest_path: Union[str, Path]) -> QAReport:
     for key in ("fps", "codec", "duration_sec"):
         if key not in metadata and data.get(key) is not None:
             metadata[key] = data[key]
+    safe_zone_raw = data.get("safe_zone") if isinstance(data.get("safe_zone"), Mapping) else {}
+    effective_preset: Optional[str] = preset
+    if effective_preset is None:
+        raw_manifest_preset = (
+            (video_spec.get("preset") if isinstance(video_spec, Mapping) else None)
+            or safe_zone_raw.get("preset")
+            or data.get("preset")
+        )
+        if raw_manifest_preset is not None and str(raw_manifest_preset).strip():
+            effective_preset = str(raw_manifest_preset).strip()
+    if effective_preset is not None:
+        metadata["preset"] = effective_preset
     report = QAReport(target=str(path), metadata=metadata)
 
     # 1. LaTeX / mathtext
@@ -1444,7 +1715,7 @@ def check_manifest(manifest_path: Union[str, Path]) -> QAReport:
     # 2. Safe zones
     safe_zone_spec = data.get("safe_zone")
     if isinstance(safe_zone_spec, Mapping):
-        report.checks.append(check_safe_zones(safe_zone_spec))
+        report.checks.append(check_safe_zones(safe_zone_spec, preset=effective_preset))
 
     # 3. Numerical sanity
     numerical_spec = data.get("numerical")
@@ -1491,4 +1762,512 @@ def check_manifest(manifest_path: Union[str, Path]) -> QAReport:
                 )
             )
 
+    # 6. Optional production QA advisories (opt-in via flag, preset, or manifest key)
+    if include_advisories or effective_preset is not None or data.get("production_qa") is True:
+        report.checks.append(check_production_advisories(data, preset=effective_preset))
+
     return report
+
+
+_STANDARD_FPS_VALUES: Tuple[float, ...] = (
+    23.976,
+    24.0,
+    25.0,
+    29.97,
+    30.0,
+    50.0,
+    59.94,
+    60.0,
+    120.0,
+)
+_COMMON_SAMPLE_RATES = frozenset({44100, 48000, 96000})
+_KNOWN_AUDIO_CODECS = frozenset(
+    {"aac", "opus", "pcm", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "flac", "wav", "mp3"}
+)
+
+
+def _as_finite_float(val: Any) -> Optional[float]:
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def check_production_advisories(
+    manifest: Mapping[str, Any],
+    *,
+    preset: Optional[str] = None,
+) -> CheckReport:
+    """Run additive production QA advisories for presets, FPS, duration, safe margins, and audio streams."""
+    findings: List[Finding] = []
+    video_spec = manifest.get("video") if isinstance(manifest.get("video"), Mapping) else {}
+    safe_spec = manifest.get("safe_zone") if isinstance(manifest.get("safe_zone"), Mapping) else {}
+    audio_spec = manifest.get("audio") if isinstance(manifest.get("audio"), Mapping) else None
+
+    raw_preset = (
+        preset
+        if preset is not None
+        else video_spec.get("preset") or safe_spec.get("preset") or manifest.get("preset")
+    )
+    resolved_preset_key: Optional[str] = None
+    resolved_preset: Optional[Dict[str, Any]] = None
+    if raw_preset is not None and str(raw_preset).strip():
+        resolved = resolve_delivery_preset(str(raw_preset))
+        if resolved is None:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_UNKNOWN_PRESET",
+                    severity=SEVERITY_ERROR,
+                    message=(
+                        f"Unknown delivery preset '{raw_preset}'; supported presets are "
+                        "youtube (16:9 1920x1080) and shorts/tiktok (9:16 1080x1920)."
+                    ),
+                    location="video",
+                )
+            )
+        else:
+            resolved_preset_key, resolved_preset = resolved
+
+    # Frame dimensions & delivery preset check
+    raw_w = safe_spec.get("width", video_spec.get("width", manifest.get("width")))
+    raw_h = safe_spec.get("height", video_spec.get("height", manifest.get("height")))
+    width_val = _as_finite_float(raw_w)
+    height_val = _as_finite_float(raw_h)
+    valid_frame = False
+    if raw_w is not None or raw_h is not None:
+        if width_val is None or height_val is None or width_val <= 0 or height_val <= 0:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_RESOLUTION_INVALID",
+                    severity=SEVERITY_ERROR,
+                    message=f"Invalid video dimensions: width={raw_w!r}, height={raw_h!r}. Both must be > 0.",
+                    location="video",
+                )
+            )
+        else:
+            valid_frame = True
+            if (width_val.is_integer() and int(width_val) % 2 != 0) or (
+                height_val.is_integer() and int(height_val) % 2 != 0
+            ):
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_ODD_DIMENSION",
+                        severity=SEVERITY_WARN,
+                        message=(
+                            f"Frame {int(width_val)}x{int(height_val)} has an odd dimension; "
+                            "even width and height are required for yuv420p/H.264 compatibility."
+                        ),
+                        location="video",
+                    )
+                )
+            if resolved_preset is not None:
+                actual_ratio = width_val / height_val
+                target_w = float(resolved_preset["width"])
+                target_h = float(resolved_preset["height"])
+                target_ratio = target_w / target_h
+                if abs(actual_ratio - target_ratio) > 0.01:
+                    findings.append(
+                        Finding(
+                            module="production",
+                            code="PROD_PRESET_ASPECT_MISMATCH",
+                            severity=SEVERITY_ERROR,
+                            message=(
+                                f"Frame {int(width_val)}x{int(height_val)} (ratio {actual_ratio:.4f}) "
+                                f"mismatches {resolved_preset['label']} aspect {resolved_preset['aspect']} "
+                                f"({target_ratio:.4f})."
+                            ),
+                            location="video",
+                        )
+                    )
+                if int(width_val) != int(target_w) or int(height_val) != int(target_h):
+                    findings.append(
+                        Finding(
+                            module="production",
+                            code="PROD_PRESET_RESOLUTION_MISMATCH",
+                            severity=SEVERITY_WARN,
+                            message=(
+                                f"Frame {int(width_val)}x{int(height_val)} differs from "
+                                f"{resolved_preset['label']} preset target {int(target_w)}x{int(target_h)}."
+                            ),
+                            location="video",
+                        )
+                    )
+
+    # FPS advisories
+    raw_fps = video_spec.get("fps", manifest.get("fps", safe_spec.get("fps")))
+    fps_val: Optional[float] = None
+    if raw_fps is not None:
+        fps_val = _as_finite_float(raw_fps)
+        if fps_val is None or fps_val <= 0:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_FPS_INVALID",
+                    severity=SEVERITY_ERROR,
+                    message=f"Invalid FPS value {raw_fps!r}; must be a finite number > 0.",
+                    location="video",
+                )
+            )
+            fps_val = None
+        else:
+            if fps_val < 24.0 - 0.05:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_FPS_LOW",
+                        severity=SEVERITY_WARN,
+                        message=f"FPS {fps_val:g} is below recommended minimum 24 fps for smooth STEM motion.",
+                        location="video",
+                    )
+                )
+            elif fps_val > 120.0 + 0.05:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_FPS_HIGH",
+                        severity=SEVERITY_WARN,
+                        message=f"FPS {fps_val:g} exceeds typical delivery maximum of 120 fps.",
+                        location="video",
+                    )
+                )
+            std_fps = resolved_preset["standard_fps"] if resolved_preset is not None else _STANDARD_FPS_VALUES
+            if not any(abs(fps_val - std) <= 0.05 for std in std_fps):
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_FPS_NONSTANDARD",
+                        severity=SEVERITY_WARN,
+                        message=(
+                            f"FPS {fps_val:g} is non-standard; prefer "
+                            "24, 25, 30, 50, or 60 fps for platform transcoding."
+                        ),
+                        location="video",
+                    )
+                )
+            if resolved_preset is not None and fps_val > float(resolved_preset["max_fps"]) + 0.05:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_FPS_ABOVE_PRESET",
+                        severity=SEVERITY_WARN,
+                        message=(
+                            f"FPS {fps_val:g} exceeds {resolved_preset['label']} recommended max "
+                            f"{float(resolved_preset['max_fps']):g} fps."
+                        ),
+                        location="video",
+                    )
+                )
+
+    # Duration advisories (video & audio sync)
+    raw_vid_dur = video_spec.get("duration_sec", manifest.get("duration_sec", safe_spec.get("duration_sec")))
+    vid_dur: Optional[float] = None
+    if raw_vid_dur is not None:
+        vid_dur = _as_finite_float(raw_vid_dur)
+        if vid_dur is None or vid_dur <= 0:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_DURATION_INVALID",
+                    severity=SEVERITY_ERROR,
+                    message=f"Invalid duration_sec value {raw_vid_dur!r}; must be a finite number > 0.",
+                    location="video",
+                )
+            )
+            vid_dur = None
+
+    audio_dur: Optional[float] = None
+    audio_sr: Optional[int] = None
+    audio_ch: Optional[int] = None
+    if audio_spec is None:
+        findings.append(
+            Finding(
+                module="production",
+                code="PROD_AUDIO_MISSING",
+                severity=SEVERITY_INFO,
+                message="No 'audio' stream declared in manifest (silent animation assumed).",
+                location="audio",
+            )
+        )
+    else:
+        raw_sr = audio_spec.get("sample_rate")
+        if raw_sr is not None or ("path" not in audio_spec and "samples" not in audio_spec):
+            sr_float = _as_finite_float(raw_sr)
+            if sr_float is None or not sr_float.is_integer() or int(sr_float) <= 0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_STREAM_INVALID",
+                        severity=SEVERITY_ERROR,
+                        message=f"Invalid audio sample_rate {raw_sr!r}; must be a positive integer.",
+                        location="audio",
+                    )
+                )
+            else:
+                audio_sr = int(sr_float)
+                if resolved_preset is not None:
+                    rec_sr = int(resolved_preset["recommended_sample_rate"])
+                    if audio_sr != rec_sr:
+                        findings.append(
+                            Finding(
+                                module="production",
+                                code="PROD_AUDIO_SAMPLE_RATE_ADVISORY",
+                                severity=SEVERITY_WARN,
+                                message=(
+                                    f"Audio sample rate {audio_sr} Hz differs from "
+                                    f"{resolved_preset['label']} recommended {rec_sr} Hz."
+                                ),
+                                location="audio",
+                            )
+                        )
+                elif audio_sr not in _COMMON_SAMPLE_RATES:
+                    findings.append(
+                        Finding(
+                            module="production",
+                            code="PROD_AUDIO_SAMPLE_RATE_ADVISORY",
+                            severity=SEVERITY_WARN,
+                            message=(
+                                f"Audio sample rate {audio_sr} Hz is unusual; "
+                                "prefer 44100, 48000, or 96000 Hz."
+                            ),
+                            location="audio",
+                        )
+                    )
+
+        raw_ch = audio_spec.get("channels")
+        if raw_ch is not None:
+            ch_float = _as_finite_float(raw_ch)
+            if ch_float is None or not ch_float.is_integer() or int(ch_float) <= 0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_CHANNELS_INVALID",
+                        severity=SEVERITY_ERROR,
+                        message=f"Invalid audio channels count {raw_ch!r}; must be a positive integer.",
+                        location="audio",
+                    )
+                )
+            else:
+                audio_ch = int(ch_float)
+                rec_channels = (
+                    tuple(resolved_preset["recommended_channels"])
+                    if resolved_preset is not None
+                    else (1, 2)
+                )
+                if audio_ch not in rec_channels:
+                    findings.append(
+                        Finding(
+                            module="production",
+                            code="PROD_AUDIO_CHANNELS_ADVISORY",
+                            severity=SEVERITY_WARN,
+                            message=(
+                                f"Audio has {audio_ch} channel(s); typical delivery expects mono (1) or stereo (2)."
+                            ),
+                            location="audio",
+                        )
+                    )
+
+        raw_clip = audio_spec.get("clip_count")
+        if raw_clip is not None:
+            clip_float = _as_finite_float(raw_clip)
+            if clip_float is None or not clip_float.is_integer() or int(clip_float) < 0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_STREAM_INVALID",
+                        severity=SEVERITY_ERROR,
+                        message=f"Invalid audio clip_count {raw_clip!r}; must be a non-negative integer.",
+                        location="audio",
+                    )
+                )
+
+        peak_val = _as_finite_float(audio_spec.get("peak_dbfs"))
+        rms_val = _as_finite_float(audio_spec.get("rms_dbfs"))
+        if peak_val is not None and rms_val is not None and rms_val > peak_val + 1e-6:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_AUDIO_LEVEL_INCONSISTENT",
+                    severity=SEVERITY_ERROR,
+                    message=(
+                        f"Audio rms_dbfs ({rms_val:.2f} dBFS) cannot exceed peak_dbfs ({peak_val:.2f} dBFS)."
+                    ),
+                    location="audio",
+                )
+            )
+
+        raw_br = audio_spec.get("bitrate_kbps")
+        if raw_br is not None:
+            br_val = _as_finite_float(raw_br)
+            if br_val is None or br_val <= 0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_STREAM_INVALID",
+                        severity=SEVERITY_ERROR,
+                        message=f"Invalid audio bitrate_kbps {raw_br!r}; must be > 0.",
+                        location="audio",
+                    )
+                )
+            elif br_val < 96.0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_LOW_BITRATE",
+                        severity=SEVERITY_WARN,
+                        message=f"Audio bitrate {br_val:g} kbps is below recommended minimum 96 kbps.",
+                        location="audio",
+                    )
+                )
+
+        raw_acodec = audio_spec.get("codec")
+        if raw_acodec is not None and str(raw_acodec).strip():
+            norm_acodec = str(raw_acodec).strip().lower()
+            if norm_acodec not in _KNOWN_AUDIO_CODECS:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_CODEC_ADVISORY",
+                        severity=SEVERITY_WARN,
+                        message=(
+                            f"Audio codec '{raw_acodec}' is not in common delivery codecs "
+                            "(aac, opus, pcm, flac, wav, mp3)."
+                        ),
+                        location="audio",
+                    )
+                )
+
+        raw_nsamp = audio_spec.get("num_samples")
+        if "path" not in audio_spec and "samples" not in audio_spec and raw_nsamp is not None:
+            ns_float = _as_finite_float(raw_nsamp)
+            if ns_float is not None and ns_float <= 0:
+                findings.append(
+                    Finding(
+                        module="production",
+                        code="PROD_AUDIO_EMPTY_STREAM",
+                        severity=SEVERITY_WARN,
+                        message="Audio stream declares 0 samples (empty audio track).",
+                        location="audio",
+                    )
+                )
+
+        explicit_adur = _as_finite_float(audio_spec.get("duration_sec"))
+        if explicit_adur is not None and explicit_adur > 0:
+            audio_dur = explicit_adur
+        elif audio_sr is not None and audio_sr > 0 and raw_nsamp is not None:
+            ns_float = _as_finite_float(raw_nsamp)
+            ch_for_dur = audio_ch if (audio_ch is not None and audio_ch > 0) else 1
+            if ns_float is not None and ns_float > 0:
+                audio_dur = ns_float / float(audio_sr * ch_for_dur)
+
+    effective_dur = vid_dur if vid_dur is not None else audio_dur
+    if effective_dur is not None:
+        if effective_dur < 1.0:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_DURATION_SHORT",
+                    severity=SEVERITY_WARN,
+                    message=f"Duration {effective_dur:.2f}s is shorter than 1.00s.",
+                    location="video",
+                )
+            )
+        if resolved_preset is not None and effective_dur > float(resolved_preset["max_duration_sec"]):
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_DURATION_OVER_PRESET",
+                    severity=SEVERITY_WARN,
+                    message=(
+                        f"Duration {effective_dur:.2f}s exceeds {resolved_preset['label']} "
+                        f"maximum {float(resolved_preset['max_duration_sec']):.0f}s."
+                    ),
+                    location="video",
+                )
+            )
+
+    if vid_dur is not None and audio_dur is not None:
+        sync_tol = max(0.25, 0.02 * vid_dur)
+        diff = abs(vid_dur - audio_dur)
+        if diff > sync_tol:
+            findings.append(
+                Finding(
+                    module="production",
+                    code="PROD_AV_DURATION_MISMATCH",
+                    severity=SEVERITY_WARN,
+                    message=(
+                        f"Video duration ({vid_dur:.2f}s) and audio duration ({audio_dur:.2f}s) "
+                        f"differ by {diff:.2f}s (tolerance {sync_tol:.2f}s)."
+                    ),
+                    location="audio",
+                )
+            )
+
+    # Safe-margin advisories
+    margin_violations_count = 0
+    margins_checked = False
+    if valid_frame and width_val is not None and height_val is not None:
+        elements = safe_spec.get("elements", [])
+        if isinstance(elements, list) and elements:
+            margins_checked = True
+            explicit_margins = safe_spec.get("margins", safe_spec.get("safe_margin_px"))
+            if explicit_margins is not None:
+                min_margins = _parse_margin_spec(explicit_margins, 1.0, 1.0)
+                margin_label = "custom safe margin"
+            elif resolved_preset is not None:
+                sx = width_val / float(resolved_preset["width"])
+                sy = height_val / float(resolved_preset["height"])
+                min_margins = _parse_margin_spec(resolved_preset["min_margins"], sx, sy)
+                margin_label = str(resolved_preset["label"])
+            else:
+                min_margins = {
+                    "left": 0.05 * width_val,
+                    "right": 0.05 * width_val,
+                    "top": 0.05 * height_val,
+                    "bottom": 0.05 * height_val,
+                }
+                margin_label = "5% outer safe margin"
+
+            if min_margins is not None:
+                for idx, elem in enumerate(elements):
+                    if not isinstance(elem, Mapping):
+                        continue
+                    elem_id = str(elem.get("id", f"element_{idx}"))
+                    coords = _normalize_box(elem)
+                    if coords is None or coords[2] <= coords[0] or coords[3] <= coords[1]:
+                        continue
+                    violations = _check_element_margins(elem_id, coords, width_val, height_val, min_margins)
+                    if violations:
+                        margin_violations_count += 1
+                        findings.append(
+                            Finding(
+                                module="production",
+                                code="PROD_SAFE_MARGIN_INTRUSION",
+                                severity=SEVERITY_WARN,
+                                message=(
+                                    f"Element '{elem_id}' encroaches on {margin_label}: "
+                                    + ", ".join(violations)
+                                    + "."
+                                ),
+                                location=elem_id,
+                            )
+                        )
+
+    metrics: Dict[str, Any] = {
+        "preset": resolved_preset_key,
+        "width": int(width_val) if (valid_frame and width_val is not None) else None,
+        "height": int(height_val) if (valid_frame and height_val is not None) else None,
+        "fps": fps_val,
+        "duration_sec": round(effective_dur, 4) if effective_dur is not None else None,
+        "audio_duration_sec": round(audio_dur, 4) if audio_dur is not None else None,
+        "audio_sample_rate": audio_sr,
+        "audio_channels": audio_ch,
+        "margins_checked": margins_checked,
+        "elements_margin_violations": margin_violations_count,
+    }
+    return CheckReport(module="production", findings=findings, metrics=metrics)

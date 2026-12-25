@@ -26,6 +26,9 @@ Built by **Yibai Studio** / **ActionBridge Labs** · MIT Licensed.
 | **`numerical`** | NaN / Inf detection (including string `"NaN"` / `"Inf"`), finiteness ratio stats, energy-drift tolerance `|dE/E0| <= tol`, and optional array bounds | `NUM_NAN_DETECTED`, `NUM_INF_DETECTED`, `NUM_ENERGY_DRIFT`, `NUM_OUT_OF_BOUNDS` |
 | **`audio`** | Pure-Python PCM WAV (8/16/24/32-bit) & manifest validator: sample rate (`48000 Hz` default), RMS/peak dBFS, `-6.0 dBFS` target window (`+/- 3.0 dB`), `0 dBFS` clip count, silence & non-finite guards | `AUDIO_SAMPLE_RATE`, `AUDIO_PEAK_HIGH`, `AUDIO_PEAK_LOW`, `AUDIO_CLIPPING`, `AUDIO_SILENT` |
 | **`glyphs`** | Unicode/font glyph coverage checker: exact `cmap` checks against TTF/OTF/TTC via optional `fontTools`, or stdlib fallback flagging CJK/fullwidth code-point ranges (`U+3000..U+303F`, `U+3040..U+30FF`, `U+3400..U+4DBF`, `U+4E00..U+9FFF`, `U+AC00..U+D7AF`, `U+F900..U+FAFF`, `U+FF00..U+FFEF`), replacement char `U+FFFD`, and non-ASCII text in `--ascii-only` mode | `GLYPH_MISSING_IN_FONT`, `GLYPH_CJK_UNSUPPORTED`, `GLYPH_REPLACEMENT_CHAR`, `GLYPH_NON_ASCII` |
+| **`production`** *(opt-in)* | Additive delivery-preset & stream advisories (`--preset` / `--advisories`): YouTube `16:9` (`1920x1080`) & TikTok/Shorts `9:16` (`1080x1920`) resolution/aspect checks, odd-dimension H.264/yuv420p guard, FPS & duration/A-V sync advisories, platform safe margins, and audio-stream sanity (sample rate, channels, bitrate, codec, RMS vs peak) | `SAFE_ZONE_PRESET_RESOLUTION`, `SAFE_ZONE_MARGIN_ADVISORY`, `SAFE_ZONE_ODD_DIMENSION`, `PROD_FPS_*`, `PROD_DURATION_*`, `PROD_AV_DURATION_MISMATCH`, `PROD_AUDIO_*`, `PROD_SAFE_MARGIN_INTRUSION` |
+
+> All existing 5 check modules, check codes, and CLI defaults remain unchanged unless `--preset`, `--advisories`, or `"production_qa": true` is explicitly enabled.
 
 ---
 
@@ -54,7 +57,11 @@ python3 -m stem_qa --version
 # Run all 5 modules and emit a GitHub PR-comment Markdown report (--markdown or --format markdown)
 python3 -m stem_qa check examples/clean_manifest.json --markdown
 
-# Machine-readable JSON report written to file
+# Opt-in YouTube 16:9 (1920x1080) / TikTok & Shorts 9:16 (1080x1920) presets & production advisories
+python3 -m stem_qa check examples/clean_manifest.json --preset youtube --advisories --format json
+python3 -m stem_qa safe-zone render_manifest.json --preset tiktok
+
+# Deterministic RFC-8259 JSON report written to file (sorted keys, canonical finding order, allow_nan=False)
 python3 -m stem_qa check examples/buggy_manifest.json --format json --output qa-report.json
 
 # Run individual modules
@@ -170,19 +177,26 @@ Example failure report (`python3 -W error::RuntimeWarning -m stem_qa check examp
 
 ```python
 from stem_qa import (
+    DELIVERY_PRESETS,
     check_audio_wav,
     check_glyph_coverage,
     check_latex_source,
     check_manifest,
     check_numerical,
+    check_production_advisories,
     check_safe_zones,
+    resolve_delivery_preset,
 )
 
 latex_report = check_latex_source(r"$a \equiv b \pmod{n}$", mode="mathtext")
 print(latex_report.passed, [f.to_dict() for f in latex_report.findings])
 
-manifest_report = check_manifest("examples/clean_manifest.json")
-print(manifest_report.to_dict())
+manifest_report = check_manifest(
+    "examples/clean_manifest.json",
+    preset="youtube",
+    include_advisories=True,
+)
+print(manifest_report.to_json())
 ```
 
 ---
@@ -215,6 +229,7 @@ Outputs: `status` (`pass` or `fail`), `report-json`.
 ## Running Tests
 
 ```bash
+# 46 stdlib deterministic tests, zero warnings
 python3 -W error::RuntimeWarning -m unittest -v tests/test_qa.py
 ```
 
@@ -226,13 +241,13 @@ Looking for ready-to-render physics and algorithm animation pipelines, or custom
 
 | Resource | Details | Link |
 | :--- | :--- | :--- |
-| **All-Access Bundle `v5.0` (Packs 01–06)** | `341` entries (`338` files across Packs 01–06) — **`$135 → $45 w/ BUNDLE45`** (`67% OFF`, reg. `$59`; individual codes: `EARLY19`, `ALGO14`, `CALC14`, `DECK9`, `MCP19`) | [View All-Access Bundle `v5.0` (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
-| **Pack 03 `v2.0` — Visual Algorithms Suite** | 7 pure-NumPy visual algorithm scripts — `$14 w/ ALGO14` | [View Pack 03 `v2.0` (`ALGO14`)](https://yibai4.gumroad.com/l/nvhfdx) |
+| **All-Access Bundle `v6.5` (Packs 01–06)** | Verified multi-pack STEM animation & MCP toolkit bundle (`hrtmnw`) | [View All-Access Bundle `v6.5` (`hrtmnw`)](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Pack 03 `v2.0` — Visual Algorithms Suite** | 7 pure-NumPy visual algorithm scripts (`ALGO14`) | [View Pack 03 `v2.0` (`ALGO14`)](https://yibai4.gumroad.com/l/nvhfdx) |
 | **Custom Animation (`$79` / `$149`)** | Commissioned physics/STEM animations tailored to your deck or video | [Order Custom (`kodakm`)](https://yibai4.gumroad.com/l/kodakm) |
 | **24-Model Interactive Physics Lab (`/lab v6.5`)** | Live browser-based 60fps physics simulations (`#lab-featured-strip` & `?model=` permalinks) | [Open `/lab#lab-featured-strip`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | Rendered 1080p physics animation gallery | [Open `/showcase`](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
-| **Free Browser Tools & MCP Playground (`actionbridge-mcp` `v2.2.0`)** | `30/30` EN/JP browser tools (`60` localized pages, `135` sitemap routes, `60/60` reciprocal `hreflang`) · `22` live read-only `/mcp` tools (`44` presets, `5,883` tok / `95/100 PASS`, `BURIED_NORMATIVE_CONSTRAINT`, `HTTPS_DOWNGRADE_REDIRECT`, `BROWSER_ORIGIN_BLOCKED`) | [EN `/tools/`](https://yibai2175-ai.github.io/tools/) · [JP `/jp/tools/`](https://yibai2175-ai.github.io/jp/tools/) · [Dogfood preset](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
-| **Glama MCP Connector (`TDQS 4.2/5.0`)** | ActionBridge MCP remote connector directory listing | [Glama MCP Connector](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
+| **Free Browser Tools & `actionbridge-mcp`** | Live Cloud Run revision: `actionbridge-mcp-00077-zzk` (`ec59d9c`, `608/608`, `53` suites) · GitHub `main`: `624a175` (`632/632`, `55` suites, CI `51841799372`) | [EN `/tools/`](https://yibai2175-ai.github.io/tools/) · [JP `/jp/tools/`](https://yibai2175-ai.github.io/jp/tools/) · [Dogfood preset](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
+| **Glama MCP Connector** | ActionBridge MCP remote connector directory listing | [Glama MCP Connector](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
 
 More open-source tools: [github.com/yibai2175-ai](https://github.com/yibai2175-ai) · Contact: `yibai2175@gmail.com`
 
@@ -246,9 +261,9 @@ Explore 24 deterministic, browser-native 60fps physics and math simulations (zer
 | :--- | :--- |
 | **Live 24-Model Interactive Physics Lab (`/lab v6.5`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/lab#lab-featured-strip) |
 | **Live 1080p Showcase (`/showcase`)** | [actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/showcase) |
-| **Live MCP Playground (`actionbridge-mcp` `v2.2.0`, `22` `/mcp` tools, `5,883` tok / `95/100 PASS`)** | [Dogfood Audit (`?tool=audit_mcp_token_budget&preset=dogfood`)](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
-| **Glama MCP Connector (`TDQS 4.2/5.0`)** | [glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
-| **All-Access Bundle `v5.0` (Packs 01–06, `341` entries, `$135 → $45 w/ BUNDLE45`, reg. `$59`)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
+| **Live MCP Playground (`actionbridge-mcp-00077-zzk` live: `ec59d9c`, `608/608`, `53` suites; `main` `624a175`: `632/632`, `55` suites, CI `51841799372`)** | [Dogfood Audit (`?tool=audit_mcp_token_budget&preset=dogfood`)](https://actionbridge-mcp-hf3mflzhvq-de.a.run.app/playground?tool=audit_mcp_token_budget&preset=dogfood) |
+| **Glama MCP Connector** | [glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp](https://glama.ai/mcp/connectors/io.github.yibai2175-ai/actionbridge-mcp) |
+| **All-Access Bundle `v6.5` (Packs 01–06)** | [yibai4.gumroad.com/l/hrtmnw](https://yibai4.gumroad.com/l/hrtmnw) |
 
 ---
 

@@ -193,7 +193,7 @@ def _format_markdown(report: QAReport) -> str:
 
 def _render_report(report: QAReport, fmt: str) -> str:
     if fmt == "json":
-        return json.dumps(report.to_dict(), indent=2)
+        return report.to_json(indent=2)
     if fmt == "markdown":
         return _format_markdown(report)
     return _format_text(report)
@@ -234,6 +234,17 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_check = sub.add_parser("check", help="Run all modules declared in a JSON render manifest.")
     p_check.add_argument("manifest", help="Path to JSON render manifest.")
+    p_check.add_argument(
+        "--preset",
+        choices=("youtube", "shorts", "tiktok"),
+        default=None,
+        help="Optional delivery preset validation (youtube=16:9 1920x1080, shorts/tiktok=9:16 1080x1920).",
+    )
+    p_check.add_argument(
+        "--advisories",
+        action="store_true",
+        help="Run additive production QA advisories (FPS, duration, safe margins, audio-stream sanity).",
+    )
     _add_common_output_args(p_check)
 
     p_latex = sub.add_parser("latex", help="Check LaTeX / matplotlib mathtext pitfalls in file(s).")
@@ -244,6 +255,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_safe = sub.add_parser("safe-zone", help="Validate aspect ratio and safe-zone margins.")
     p_safe.add_argument("spec", help="Path to JSON safe-zone spec (or manifest with 'safe_zone').")
     p_safe.add_argument("--aspect", choices=("16:9", "9:16"), default=None)
+    p_safe.add_argument(
+        "--preset",
+        choices=("youtube", "shorts", "tiktok"),
+        default=None,
+        help="Optional delivery preset validation (youtube=16:9 1920x1080, shorts/tiktok=9:16 1080x1920).",
+    )
     p_safe.add_argument("--min-font-px", type=float, default=18.0)
     _add_common_output_args(p_safe)
 
@@ -289,7 +306,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         checks: List[CheckReport] = []
         if args.command == "check":
-            report = check_manifest(args.manifest)
+            report = check_manifest(
+                args.manifest,
+                preset=args.preset,
+                include_advisories=args.advisories,
+            )
         elif args.command == "latex":
             for p in args.paths:
                 checks.append(check_latex_file(p, mode=args.mode))
@@ -298,7 +319,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raw = _load_json(args.spec)
             spec = raw["safe_zone"] if isinstance(raw.get("safe_zone"), dict) else raw
             checks.append(
-                check_safe_zones(spec, expected_aspect=args.aspect, min_font_px=args.min_font_px)
+                check_safe_zones(
+                    spec,
+                    expected_aspect=args.aspect,
+                    min_font_px=args.min_font_px,
+                    preset=args.preset,
+                )
             )
             report = QAReport(target=args.spec, checks=checks)
         elif args.command == "numerical":
